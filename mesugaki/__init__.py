@@ -1,30 +1,37 @@
+# 本檔案由 solomonjoeykao 於 2026-12 修改（繁體中文／日文雙語化），原作者：Stargazed-Dreamer，依 Apache License 2.0 授權。
 import sys
 from traceback import format_exception
 from .main import Mesugaki
+from .data import normalize_lang, register_exception, SUPPORTED_LANGS
 
-__all__ = ["Mesugaki", "alwaysMesugaki", "stopMesugaki"]
+__all__ = ["Mesugaki", "alwaysMesugaki", "stopMesugaki", "set_language", "register_exception"]
+
+def set_language(lang):
+    """切換全域語言："zh_TW"（繁體中文）或 "ja"（日文）"""
+    Mesugaki.lang = normalize_lang(lang)
 
 # ========================================
-# 自动载入覆盖的错误提示
+# 自動載入 handlers 目錄下的台詞（custom_errors 最後載入，方便覆寫）
 import importlib
 from pathlib import Path
 
 def _load_handlers():
-    """自动加载handlers目录下的所有模块"""
+    """自動載入 handlers 目錄下的所有模組"""
     handlers_dir = Path(__file__).parent / "handlers"
     if not handlers_dir.exists():
         return
     
-    for module_file in handlers_dir.glob("*.py"):
+    module_files = sorted(handlers_dir.glob("*.py"), key=lambda p: (p.stem.startswith("custom"), p.stem))
+    for module_file in module_files:
         if module_file.name.startswith("_"):
             continue
         module_name = f"mesugaki.handlers.{module_file.stem}"
         importlib.import_module(module_name)
-# 在包初始化时加载
+# 在套件初始化時載入
 _load_handlers()
 
 # ========================================
-# 延迟初始化控制 - 用于实现import alwaysMesugaki即启动
+# 延遲初始化控制：讓 import alwaysMesugaki 就能直接啟用
 _installed = False
 _original_excepthook = None
 

@@ -1,0 +1,66 @@
+BaseException  # 所有異常的基類
+ +-- SystemExit  # 直譯器請求退出
+ +-- KeyboardInterrupt  # 使用者中斷執行(通常是輸入^C)
+ +-- GeneratorExit  # 生成器(generator)發生異常來通知退出
+ +-- Exception  # 常規異常的基類
+      +-- StopIteration  # 迭代器沒有更多的值
+      +-- StopAsyncIteration  # 必須透過非同步迭代器物件的__anext__()方法引發以停止迭代
+      +-- ArithmeticError  # 各種算術錯誤引發的內建異常的基類
+      |    +-- FloatingPointError  # 浮點計算錯誤
+      |    +-- OverflowError  # 數值運算結果太大無法表示
+      |    +-- ZeroDivisionError  # 除(或取模)零 (所有資料型別)
+      +-- AssertionError  # 當assert語句失敗時引發
+      +-- AttributeError  # 屬性引用或賦值失敗
+      +-- BufferError  # 無法執行與緩衝區相關的操作時引發
+      +-- EOFError  # 當input()函式在沒有讀取任何資料的情況下達到檔案結束條件(EOF)時引發
+      +-- ImportError  # 匯入模組/物件失敗
+      |    +-- ModuleNotFoundError  # 無法找到模組或在在sys.modules中找到None
+      +-- LookupError  # 對映或序列上使用的鍵或索引無效時引發的異常的基類
+      |    +-- IndexError  # 序列中沒有此索引(index)
+      |    +-- KeyError  # 對映中沒有這個鍵
+      +-- MemoryError  # 記憶體溢位錯誤(對於Python 直譯器不是致命的)
+      +-- NameError  # 未宣告/初始化物件 (沒有屬性)
+      |    +-- UnboundLocalError  # 訪問未初始化的本地變數
+      +-- OSError  # 作業系統錯誤，EnvironmentError，IOError，WindowsError，socket.error，select.error和mmap.error已合併到OSError中，建構函式可能返回子類
+      |    +-- BlockingIOError  # 操作將阻塞物件(e.g. socket)設定為非阻塞操作
+      |    +-- ChildProcessError  # 在子程序上的操作失敗
+      |    +-- ConnectionError  # 與連線相關的異常的基類
+      |    |    +-- BrokenPipeError  # 另一端關閉時嘗試寫入管道或試圖在已關閉寫入的套接字上寫入
+      |    |    +-- ConnectionAbortedError  # 連線嘗試被對等方中止
+      |    |    +-- ConnectionRefusedError  # 連線嘗試被對等方拒絕
+      |    |    +-- ConnectionResetError    # 連線由對等方重置
+      |    +-- FileExistsError  # 建立已存在的檔案或目錄
+      |    +-- FileNotFoundError  # 請求不存在的檔案或目錄
+      |    +-- InterruptedError  # 系統呼叫被輸入訊號中斷
+      |    +-- IsADirectoryError  # 在目錄上請求檔案操作(例如 os.remove())
+      |    +-- NotADirectoryError  # 在不是目錄的事物上請求目錄操作(例如 os.listdir())
+      |    +-- PermissionError  # 嘗試在沒有足夠訪問許可權的情況下執行操作
+      |    +-- ProcessLookupError  # 給定程序不存在
+      |    +-- TimeoutError  # 系統函式在系統級別超時
+      +-- ReferenceError  # weakref.proxy()函式建立的弱引用試圖訪問已經垃圾回收了的物件
+      +-- RuntimeError  # 在檢測到不屬於任何其他類別的錯誤時觸發
+      |    +-- NotImplementedError  # 在使用者定義的基類中，抽象方法要求派生類重寫該方法或者正在開發的類指示仍然需要新增實際實現
+      |    +-- RecursionError  # 直譯器檢測到超出最大遞迴深度
+      +-- SyntaxError  # Python 語法錯誤
+      |    +-- IndentationError  # 縮排錯誤
+      |         +-- TabError  # Tab和空格混用
+      +-- SystemError  # 直譯器發現內部錯誤
+      +-- TypeError  # 操作或函式應用於不適當型別的物件
+      +-- ValueError  # 操作或函式接收到具有正確型別但值不合適的引數
+      |    +-- UnicodeError  # 發生與Unicode相關的編碼或解碼錯誤
+      |         +-- UnicodeDecodeError  # Unicode解碼錯誤
+      |         +-- UnicodeEncodeError  # Unicode編碼錯誤
+      |         +-- UnicodeTranslateError  # Unicode轉碼錯誤
+      +-- Warning  # 警告的基類
+           +-- DeprecationWarning  # 有關已棄用功能的警告的基類
+           +-- PendingDeprecationWarning  # 有關不推薦使用功能的警告的基類
+           +-- RuntimeWarning  # 有關可疑的執行時行為的警告的基類
+           +-- SyntaxWarning  # 關於可疑語法警告的基類
+           +-- UserWarning  # 使用者程式碼生成警告的基類
+           +-- FutureWarning  # 有關已棄用功能的警告的基類
+           +-- ImportWarning  # 關於模組匯入時可能出錯的警告的基類
+           +-- UnicodeWarning  # 與Unicode相關的警告的基類
+           +-- BytesWarning  # 與bytes和bytearray相關的警告的基類
+           +-- ResourceWarning  # 與資源使用相關的警告的基類。被預設警告過濾器忽略。
+ 
+詳細說明請參考：https://docs.python.org/3/library/exceptions.html#base-classes
