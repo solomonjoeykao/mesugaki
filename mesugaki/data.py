@@ -46,26 +46,71 @@ def lang_from_env() -> str:
         return DEFAULT_LANG
 
 #================================================
-# 例外處理函式登錄表（依語言分開）
+# 角色（persona）與毒舌模式
+#   mesugaki：雌小鬼（預設）
+#   onee    ：成年的大姊姊，口吻成熟、會撩人
+# 毒舌模式（savage）是角色的變體，台詞表名稱為 "<角色>_savage"；找不到時退回一般版
+
+PERSONA_MESUGAKI = "mesugaki"
+PERSONA_ONEE = "onee"
+SUPPORTED_PERSONAS = (PERSONA_MESUGAKI, PERSONA_ONEE)
+DEFAULT_PERSONA = PERSONA_MESUGAKI
+SAVAGE_SUFFIX = "_savage"
+
+_PERSONA_ALIASES = {
+    "mesugaki": PERSONA_MESUGAKI, "msgk": PERSONA_MESUGAKI, "雌小鬼": PERSONA_MESUGAKI, "メスガキ": PERSONA_MESUGAKI,
+    "onee": PERSONA_ONEE, "oneesan": PERSONA_ONEE, "onee-san": PERSONA_ONEE, "onee_san": PERSONA_ONEE,
+    "大姊姊": PERSONA_ONEE, "大姐姐": PERSONA_ONEE, "お姉さん": PERSONA_ONEE, "おねえさん": PERSONA_ONEE,
+}
+
+def normalize_persona(persona: Optional[str]) -> str:
+    if persona is None:
+        return DEFAULT_PERSONA
+    key = str(persona).strip().lower()
+    if key not in _PERSONA_ALIASES:
+        raise ValueError(f"角色只有 {' / '.join(SUPPORTED_PERSONAS)} 喔，「{persona}」是誰？")
+    return _PERSONA_ALIASES[key]
+
+def persona_from_env() -> str:
+    try:
+        return normalize_persona(os.environ.get("MESUGAKI_PERSONA"))
+    except ValueError:
+        return DEFAULT_PERSONA
+
+def savage_from_env() -> bool:
+    return os.environ.get("MESUGAKI_SAVAGE", "").strip().lower() in ("1", "true", "yes", "on")
+
+def table_chain(persona: str, savage: bool):
+    """依優先順序回傳要查的台詞表名稱"""
+    persona = normalize_persona(persona)
+    return [persona + SAVAGE_SUFFIX, persona] if savage else [persona]
+
+#================================================
+# 例外處理函式登錄表（依「台詞表 × 語言」分開）
+
+_Table = Dict[str, Callable[[str], Optional[str]]]
 
 class _ExceptionHandler:
     def __init__(self):
-        self.d_tables: Dict[str, Dict[str, Callable[[str], Optional[str]]]] = {
-            lang: {} for lang in SUPPORTED_LANGS
-        }
+        self.d_tables: Dict[tuple, _Table] = {}
 
-    def register(self, exception_name: str, handler: Callable, lang: str = DEFAULT_LANG):
-        """登錄例外處理函式"""
-        self.d_tables[normalize_lang(lang)][exception_name] = handler
+    def register(self, exception_name: str, handler: Callable, lang: str = DEFAULT_LANG,
+                 persona: str = DEFAULT_PERSONA):
+        """登錄例外處理函式；persona 也可以是 "mesugaki_savage" 這種變體名稱"""
+        self.d_tables.setdefault((persona, normalize_lang(lang)), {})[exception_name] = handler
 
-    def table(self, lang: str) -> Dict[str, Callable[[str], Optional[str]]]:
-        """取得某語言的處理函式表"""
-        return self.d_tables[normalize_lang(lang)]
+    def table(self, lang: str, persona: str = DEFAULT_PERSONA) -> _Table:
+        """取得某個台詞表（不存在時回傳空 dict）"""
+        return self.d_tables.get((persona, normalize_lang(lang)), {})
+
+    def tables(self, lang: str, persona: str = DEFAULT_PERSONA, savage: bool = False):
+        """依優先順序回傳要查的台詞表"""
+        return [self.table(lang, name) for name in table_chain(persona, savage)]
 
 # 全域例外處理器實例
 exception_handler = _ExceptionHandler()
 
-def register_messages(d_messages: Dict[str, object], lang: str = DEFAULT_LANG):
+def register_messages(d_messages: Dict[str, object], lang: str = DEFAULT_LANG, persona: str = DEFAULT_PERSONA):
     """一次登錄多個「只需要固定台詞」的例外
 
     值可以是字串或字串清單（清單會隨機挑一句），可用 {text}（原始訊息）與 {h}（隨機愛心）。
@@ -76,9 +121,9 @@ def register_messages(d_messages: Dict[str, object], lang: str = DEFAULT_LANG):
             return chosen.format(text=text, h=heart())
         return handler
     for exception_name, template in d_messages.items():
-        exception_handler.register(exception_name, make(template), lang)
+        exception_handler.register(exception_name, make(template), lang, persona)
 
-def register_exception(exception_name: str, lang: str = DEFAULT_LANG):
+def register_exception(exception_name: str, lang: str = DEFAULT_LANG, persona: str = DEFAULT_PERSONA):
     """例外處理登錄裝飾器
 
     @register_exception("ZeroDivisionError", lang="ja")
@@ -86,6 +131,6 @@ def register_exception(exception_name: str, lang: str = DEFAULT_LANG):
         return "ざぁこ♡"
     """
     def decorator(func: Callable):
-        exception_handler.register(exception_name, func, lang)
+        exception_handler.register(exception_name, func, lang, persona)
         return func
     return decorator

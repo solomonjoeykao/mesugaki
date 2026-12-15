@@ -5,7 +5,7 @@ import threading
 import unittest
 #============================
 from mesugaki import Mesugaki as _RealMesugaki
-from mesugaki.data import exception_handler, SUPPORTED_LANGS, LANG_ZH_TW, LANG_JA
+from mesugaki.data import exception_handler, SUPPORTED_LANGS, LANG_ZH_TW, LANG_JA, SUPPORTED_PERSONAS
 from mesugaki.handlers import _rules
 
 # 目前測試中的語言，由各測試類別的 setUp 設定
@@ -292,6 +292,109 @@ class TestRendering(unittest.TestCase):
         self.assertIn("'print'", out)
         out = render(raised("'a'.uper()"), LANG_JA)
         self.assertIn("'upper'", out)
+
+class TestPersonas(unittest.TestCase):
+    """角色（雌小鬼／大姊姊）與毒舌模式"""
+
+    def test_every_variant_loaded(self):
+        for name in ("mesugaki", "mesugaki_savage", "onee"):
+            for lang in SUPPORTED_LANGS:
+                with self.subTest(table=name, lang=lang):
+                    self.assertTrue(exception_handler.table(lang, name))
+                    self.assertIn("BaseException", exception_handler.table(lang, name))
+
+    def test_aliases(self):
+        self.assertEqual(_RealMesugaki(persona="お姉さん").persona, "onee")
+        self.assertEqual(_RealMesugaki(persona="大姊姊").persona, "onee")
+        self.assertEqual(_RealMesugaki(persona="雌小鬼").persona, "mesugaki")
+        with self.assertRaises(ValueError):
+            _RealMesugaki(persona="nobody")
+
+    def test_onee_voice_never_mixes_with_mesugaki(self):
+        samples = ["1/0", "{}['k']", "None.foo", "int('x')", "import not_a_module_xyz", "b'\\xff'.decode('utf-8')",
+                   "def f():\n    pirnt(1)\nf()", "'a'.uper()"]
+        for code in samples:
+            exc = raised(code)
+            with self.subTest(code=code):
+                zh = render(exc, LANG_ZH_TW, persona="onee")
+                ja = render(exc, LANG_JA, persona="onee")
+                self.assertIn("姊姊", zh)
+                self.assertNotIn("雜魚", zh)
+                self.assertNotIn("大哥哥", zh)
+                self.assertNotIn("ざぁこ", ja)
+                self.assertNotIn("おにーさん", ja)
+
+    def test_savage_mode(self):
+        exc = raised("1/0")
+        self.assertIn("又炸了", render(exc, LANG_ZH_TW, savage=True))
+        self.assertIn("また爆発", render(exc, LANG_JA, savage=True))
+        self.assertNotIn("又炸了", render(exc, LANG_ZH_TW))
+
+    def test_savage_keeps_tone_for_unlisted_exceptions(self):
+        # BufferError 沒有毒舌專屬台詞 → 用毒舌版的通用台詞，不會跳回一般口吻
+        for _ in range(10):   # 台詞有隨機，多跑幾次
+            out = render(BufferError("buf"), LANG_ZH_TW, savage=True)
+            self.assertNotIn("緩衝區都搞不定", out)   # 一般版的台詞
+            self.assertIn("buf", out)
+
+    def test_savage_uses_rule_templates(self):
+        out = render(raised("None.foo"), LANG_JA, savage=True)
+        self.assertIn('"foo"', out)
+        self.assertIn("return", out)
+
+    def test_onee_savage_falls_back_to_onee(self):
+        out = render(raised("1/0"), LANG_ZH_TW, persona="onee", savage=True)
+        self.assertIn("姊姊", out)
+
+    def test_set_functions(self):
+        import mesugaki
+        try:
+            mesugaki.set_persona("onee")
+            mesugaki.set_savage(True)
+            m = _RealMesugaki()
+            self.assertEqual((m.persona, m.savage), ("onee", True))
+        finally:
+            mesugaki.set_persona("mesugaki")
+            mesugaki.set_savage(False)
+
+    def test_custom_exception_label_only_for_non_builtins(self):
+        class MyError(Exception):
+            pass
+        self.assertIn("〔MyError〕", render(MyError("x"), persona="onee"))
+        self.assertNotIn("〔", render(BufferError("x"), LANG_ZH_TW, savage=True))
+
+    def test_no_innuendo_in_mesugaki_tables(self):
+        """雌小鬼是年幼角色：她的台詞表（含毒舌版）永遠不能出現性暗示用語"""
+        import inspect
+        import mesugaki.locales
+        import mesugaki.handlers.zh_tw, mesugaki.handlers.ja
+        import mesugaki.handlers.savage_zh_tw, mesugaki.handlers.savage_ja
+        banned = ["插", "色色", "舒服", "前戲", "身體", "上床", "獎勵", "懲罰",
+                  "エッチ", "えっち", "気持ちい", "挿", "ご褒美", "お仕置き", "からだ"]
+        sources = [inspect.getsource(m) for m in (
+            mesugaki.handlers.zh_tw, mesugaki.handlers.ja,
+            mesugaki.handlers.savage_zh_tw, mesugaki.handlers.savage_ja)]
+        sources.append(repr(mesugaki.locales.MESSAGES))
+        for src in sources:
+            for word in banned:
+                self.assertNotIn(word, src)
+
+    def test_every_variant_formats_every_sample(self):
+        """所有角色 × 語言 × 毒舌，對所有真實錯誤訊息都要能產生台詞（不能崩潰）"""
+        excs = [raised(item[0]) for item in REAL_MESSAGES
+                if len(item) < 3 or sys.version_info >= item[2]]
+        excs += [raised("def f():\n    pirnt(1)\nf()"), raised("'a'.uper()"), raised("print(sys)")]
+        for persona in SUPPORTED_PERSONAS:
+            for savage in (False, True):
+                for lang in SUPPORTED_LANGS:
+                    m = _RealMesugaki(lang=lang, persona=persona, savage=savage)
+                    for exc in excs:
+                        with self.subTest(persona=persona, savage=savage, lang=lang, exc=repr(exc)):
+                            # 直接呼叫台詞函式（不經過保護層），確保台詞本身沒有錯
+                            for handler, _ in m.candidates(type(exc)):
+                                text = exc.msg if isinstance(exc, SyntaxError) else m.message_text(exc)
+                                result = handler(text)
+                                self.assertTrue(result is None or isinstance(result, str))
 
 class TestBehaviour(unittest.TestCase):
     def test_with_swallows_by_default(self):

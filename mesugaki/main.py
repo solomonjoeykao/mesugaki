@@ -12,7 +12,8 @@ import re
 import sys
 from traceback import TracebackException, format_exception, format_exception_only, format_tb
 #============================
-from .data import exception_handler, lang_from_env, normalize_lang
+from .data import (exception_handler, lang_from_env, normalize_lang, normalize_persona,
+                   persona_from_env, savage_from_env, table_chain)
 from .locales import msg
 #============================
 # 輸出行類型
@@ -58,6 +59,10 @@ class Mesugaki:
     lang = lang_from_env()
     use_original_location_hint = False
     test_mode = False
+    # 角色："mesugaki"（雌小鬼，預設）或 "onee"（成年大姊姊）；環境變數 MESUGAKI_PERSONA
+    persona = persona_from_env()
+    # 毒舌模式：嘴更賤；環境變數 MESUGAKI_SAVAGE=1
+    savage = savage_from_env()
     # True：with 區塊印完台詞後照樣把例外拋出去（不吞掉）
     reraise = False
     # 錯誤報告輸出到哪裡（None 代表 sys.stderr）
@@ -66,21 +71,29 @@ class Mesugaki:
     compile_fileLine = re.compile(r' *File "(.+)", line ([0-9]+), in (.+)')
     compile_fileLineNoFunc = re.compile(r' *File "(.+)", line ([0-9]+)$')
 
-    def __init__(self, lang=None, reraise=None):
-        if lang is not None:
-            self.lang = normalize_lang(lang)
-        else:
-            self.lang = normalize_lang(type(self).lang)
+    def __init__(self, lang=None, reraise=None, persona=None, savage=None):
+        self.lang = normalize_lang(lang if lang is not None else type(self).lang)
+        self.persona = normalize_persona(persona if persona is not None else type(self).persona)
+        self.savage = bool(savage if savage is not None else type(self).savage)
         if reraise is not None:
             self.reraise = reraise
         self.l_output = []
 
     @property
+    def tables(self):
+        """依優先順序排列的台詞表（毒舌版在前）"""
+        return exception_handler.tables(self.lang, self.persona, self.savage)
+
+    @property
     def d_table(self):
-        return exception_handler.table(self.lang)
+        """合併後的台詞表（優先的蓋掉後面的）"""
+        merged = {}
+        for table in reversed(self.tables):
+            merged.update(table)
+        return merged
 
     def msg(self, key, **kwargs):
-        return msg(self.lang, key, **kwargs)
+        return msg(self.lang, key, chain=table_chain(self.persona, self.savage), **kwargs)
 
     #------------------------------------------------
     # with 用法
@@ -205,28 +218,40 @@ class Mesugaki:
         for line in str(text).split("\n"):
             self.add(indent + line)
 
+    def candidates(self, exc_type=None, errorType=None):
+        '''依優先順序列出處理函式：(函式, 是否來自父類別)
+
+        先把同一張台詞表的類別繼承鏈查完，再換下一張；
+        所以毒舌版沒寫到的錯誤會用毒舌版的通用台詞，不會突然跳回一般口吻。
+        '''
+        names = [cls.__name__ for cls in (getattr(exc_type, "__mro__", None) or ())] or [errorType]
+        for table in self.tables:
+            for i, name in enumerate(names):
+                if name in table:
+                    yield table[name], i > 0
+
     def resolve_handler(self, exc_type):
         '''沿著類別繼承鏈找處理函式；回傳 (函式, 是否來自父類別)'''
-        mro = getattr(exc_type, "__mro__", None) or ()
-        for i, cls in enumerate(mro):
-            if cls.__name__ in self.d_table:
-                return self.d_table[cls.__name__], i > 0
-        return None, False
+        return next(self.candidates(exc_type), (None, False))
 
     def error(self, errorType, errorText, exc_type=None):
         '''改寫例外訊息'''
-        if exc_type is not None:
-            handler, from_parent = self.resolve_handler(exc_type)
-        else:
-            handler, from_parent = self.d_table.get(errorType), False
-        if handler is None:
-            string = self.msg("unknown", type=errorType, text=errorText)
-        else:
-            string = handler(errorText)
-            if string is None:
-                string = self.msg("fallback", text=errorText)
-            if from_parent:
-                string = f"〔{errorType}〕" + string
+        string, found = None, False
+        for handler, from_parent in self.candidates(exc_type, errorType):
+            found = True
+            try:
+                string = handler(errorText)
+            except Exception:
+                # 台詞本身出錯時不能讓錯誤報告跟著壞掉，換下一個候選
+                string = None
+                continue
+            if string is not None:
+                # 自訂例外（非內建）借用父類別台詞時，標上它自己的名字
+                if from_parent and getattr(exc_type, "__module__", "builtins") != "builtins":
+                    string = f"〔{errorType}〕" + string
+                break
+        if string is None:
+            string = self.msg("fallback" if found else "unknown", type=errorType, text=errorText)
         if self.use_original_location_hint:
             # 需要顯示原文
             string += "\n" + self.msg("hint", text=f"{errorType}: {errorText}")

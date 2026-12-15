@@ -16,7 +16,7 @@
 ## 安裝
 ### 從 whl 安裝
 ```bash
-pip install mesugaki-2.1.0-py3-none-any.whl
+pip install mesugaki-2.2.0-py3-none-any.whl
 ```
 ### 從原始碼安裝
 ```bash
@@ -39,6 +39,23 @@ with Mesugaki(lang="ja"):       # 方法三：只對這個 with 區塊生效
 ```bash
 MESUGAKI_LANG=ja python your_script.py   # 方法四：環境變數
 ```
+
+### 0.5 角色與毒舌模式
+| 模式 | 說明 | 開啟方式 |
+|---|---|---|
+| 雌小鬼（預設） | 嘴賤的小鬼，「雜魚～」 | — |
+| **毒舌模式** | 同一個雌小鬼，但嘴更賤：「這種 code 也敢跑？建議轉行～」 | `set_savage(True)`／`Mesugaki(savage=True)`／`MESUGAKI_SAVAGE=1` |
+| **大姊姊** | 成年的資深工程師大姊姊，成熟、會撩人：「又出錯了？是故意想讓姊姊多陪你一會兒嗎～」 | `set_persona("onee")`／`Mesugaki(persona="onee")`／`MESUGAKI_PERSONA=onee` |
+
+```python
+from mesugaki import set_persona, set_savage
+set_savage(True)        # 毒舌雌小鬼
+set_persona("onee")     # 大姊姊（"お姉さん"、"大姊姊" 也可以）
+```
+- 毒舌模式只罵程式寫得爛，不碰性、不攻擊身分外表。
+- 大姊姊的台詞只到曖昧調情的程度，沒有露骨內容。雌小鬼（包含毒舌版）**永遠不會**有任何性暗示，這點有測試把關。
+- 毒舌版和大姊姊沒有專屬台詞的情境，會用同一個口吻的通用台詞，並附上原始錯誤訊息，不會突然跳回別的角色。
+- 大姊姊目前沒有毒舌版，同時開啟 `savage` 時沿用一般大姊姊。
 
 ### 1. 情境管理器（with）用法
 ```python
@@ -130,7 +147,7 @@ alwaysMesugaki.stop()
 | `greet("kao")` | greet() 還少了 1 個參數："greeting"～ |
 | `json.loads("{'a': 1}")` | JSON 第 1 行第 2 欄壞掉了啦～是不是用了單引號？ |
 
-目前有86 條解析規則，涵蓋 AttributeError、TypeError、ValueError、IndexError、SyntaxError、IndentationError、檔案系統、Unicode、JSON、subprocess、HTTP 等。完整清單見 `mesugaki/handlers/_rules.py`。
+目前有 86 條解析規則，涵蓋 AttributeError、TypeError、ValueError、IndexError、SyntaxError、IndentationError、檔案系統、Unicode、JSON、subprocess、HTTP 等。完整清單見 `mesugaki/handlers/_rules.py`。
 
 ### 4. 除錯模式
 ```python
@@ -161,8 +178,12 @@ mesugaki/
 ├── locales.py           # 介面文字（開場白、位置提示等），依語言區分
 └── handlers/
     ├── _rules.py        # 錯誤訊息解析規則（兩種語言共用）
-    ├── zh_tw.py         # 繁體中文台詞
-    ├── ja.py            # 日文台詞
+    ├── zh_tw.py         # 雌小鬼・繁體中文
+    ├── ja.py            # 雌小鬼・日文
+    ├── savage_zh_tw.py  # 毒舌模式・繁體中文
+    ├── savage_ja.py     # 毒舌模式・日文
+    ├── onee_zh_tw.py    # 大姊姊・繁體中文
+    ├── onee_ja.py       # 大姊姊・日文
     └── custom_errors.py # 自訂覆寫範例（最後載入）
 ```
 台詞的口吻設定請參考 [doc/雌小鬼口吻指南.md](doc/雌小鬼口吻指南.md)。
@@ -208,7 +229,8 @@ python -m unittest test_main.py
 - 移除原台詞中的性暗示雙關
 - 新增 `locales.py`、`handlers/_rules.py`、`handlers/zh_tw.py`、`handlers/ja.py`，以及語言切換 API
 - 重寫輸出邏輯：支援連鎖錯誤、ExceptionGroup、多行訊息、子執行緒、自訂例外沿用父類別台詞、`reraise` 選項，錯誤改輸出到 stderr
-- 新增86 條細分的錯誤訊息解析規則
+- 新增 86 條細分的錯誤訊息解析規則
+- 新增毒舌模式與成年「大姊姊」角色
 - 修正 Python 3.11+ 訊息格式解析、`setup.py` 漏打包 `handlers` 的問題與數個測試
 
 ## 致謝

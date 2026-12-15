@@ -16,7 +16,7 @@ Pythonの例外メッセージを、メスガキ＆ツンデレ口調に変え�
 ## インストール
 ### whl から
 ```bash
-pip install mesugaki-2.1.0-py3-none-any.whl
+pip install mesugaki-2.2.0-py3-none-any.whl
 ```
 ### ソースから
 ```bash
@@ -39,6 +39,17 @@ with Mesugaki(lang="ja"):       # 方法3：この with ブロックだけ
 ```bash
 MESUGAKI_LANG=ja python your_script.py   # 方法4：環境変数
 ```
+
+### 0.5 キャラと毒舌モード
+| モード | 説明 | 有効化 |
+|---|---|---|
+| メスガキ（デフォルト） | 生意気な小娘「ざぁこ♡」 | — |
+| **毒舌モード** | 同じメスガキだけど容赦なし：「このコードで動かす気？転職したら～？」 | `set_savage(True)`／`Mesugaki(savage=True)`／`MESUGAKI_SAVAGE=1` |
+| **お姉さん** | 大人のベテランエンジニアのお姉さん。余裕たっぷりで思わせぶり：「またエラー？お姉さんにかまってほしいのね～」 | `set_persona("onee")`／`Mesugaki(persona="onee")`／`MESUGAKI_PERSONA=onee` |
+
+- 毒舌モードはコードの出来だけを罵ります。性的な内容や属性・外見いじりはなし。
+- お姉さんの台詞は匂わせ止まりで、露骨な内容はありません。メスガキ（毒舌版含む）には**一切**性的な台詞を入れません（テストでチェック）。
+- 専用台詞がない場面は、同じキャラの汎用台詞＋元メッセージになります。
 
 ### 1. コンテキストマネージャー（with）
 ```python
@@ -127,7 +138,7 @@ python -m unittest test_main.py
 ## ライセンスと変更について
 [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0)
 
-本プロジェクトは [Stargazed-Dreamer/mesugaki](https://github.com/Stargazed-Dreamer/mesugaki)（原作者：Stargazed-Dreamer）のフォークで、solomonjoeykao が改変しました。主な変更：繁体字中国語／日本語の二言語対応（簡体字版は削除）、性的なダブルミーニングの削除、言語切り替えAPIの追加、出力ロジックの書き直し（例外の連鎖・ExceptionGroup・スレッド・reraise・stderr 出力）、86個の解析ルールの追加、`setup.py` のパッケージングの修正。
+本プロジェクトは [Stargazed-Dreamer/mesugaki](https://github.com/Stargazed-Dreamer/mesugaki)（原作者：Stargazed-Dreamer）のフォークで、solomonjoeykao が改変しました。主な変更：繁体字中国語／日本語の二言語対応（簡体字版は削除）、性的なダブルミーニングの削除、言語切り替えAPIの追加、出力ロジックの書き直し（例外の連鎖・ExceptionGroup・スレッド・reraise・stderr 出力）、86個の解析ルールの追加、毒舌モードとお姉さんキャラの追加、`setup.py` のパッケージングの修正。
 
 ## 謝辞
 インスピレーション元：[この動画](https://www.bilibili.com/video/BV1gC4y1P7t3)

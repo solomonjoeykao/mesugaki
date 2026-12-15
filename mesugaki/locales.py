@@ -44,9 +44,19 @@ MESSAGES = {
     },
 }
 
-def msg(lang, key, **kwargs):
-    '''取出某語言的介面文字並套入參數'''
+def msg(lang, key, chain=("mesugaki",), **kwargs):
+    '''取出介面文字並套入參數；chain 是依優先順序的台詞表名稱，找不到時退回雌小鬼'''
     kwargs.setdefault("h", heart())
     kwargs.setdefault("h1", heart(1))
     kwargs.setdefault("h3", heart(3))
-    return MESSAGES[lang][key].format(**kwargs)
+    for name in list(chain) + ["mesugaki"]:
+        table = PERSONA_MESSAGES.get(name, {}).get(lang, {})
+        if key in table:
+            return table[key].format(**kwargs)
+    raise KeyError(key)
+
+# 各角色的介面文字；其他角色模組（handlers/onee_*.py 等）會往這裡登錄
+PERSONA_MESSAGES = {"mesugaki": MESSAGES}
+
+def register_persona_messages(persona, lang, messages):
+    PERSONA_MESSAGES.setdefault(persona, {}).setdefault(lang, {}).update(messages)

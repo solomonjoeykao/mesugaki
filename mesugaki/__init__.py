@@ -2,13 +2,21 @@
 import sys
 from traceback import format_exception
 from .main import Mesugaki
-from .data import normalize_lang, register_exception, SUPPORTED_LANGS
+from .data import normalize_lang, normalize_persona, register_exception, SUPPORTED_LANGS, SUPPORTED_PERSONAS
 
-__all__ = ["Mesugaki", "alwaysMesugaki", "stopMesugaki", "set_language", "register_exception"]
+__all__ = ["Mesugaki", "alwaysMesugaki", "stopMesugaki", "set_language", "set_persona", "set_savage", "register_exception"]
 
 def set_language(lang):
     """切換全域語言："zh_TW"（繁體中文）或 "ja"（日文）"""
     Mesugaki.lang = normalize_lang(lang)
+
+def set_persona(persona):
+    """切換全域角色："mesugaki"（雌小鬼）或 "onee"（成年大姊姊）"""
+    Mesugaki.persona = normalize_persona(persona)
+
+def set_savage(enabled=True):
+    """開關毒舌模式"""
+    Mesugaki.savage = bool(enabled)
 
 # ========================================
 # 自動載入 handlers 目錄下的台詞（custom_errors 最後載入，方便覆寫）

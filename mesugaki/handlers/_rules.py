@@ -168,31 +168,55 @@ def match(exc_name, text):
 def _pick(template):
     return random.choice(template) if isinstance(template, (list, tuple)) else template
 
-def build(lang, simple, templates, suggestions):
+def build(lang, simple, templates, suggestions, persona="mesugaki", complete=True):
     '''依規則表＋各語言模板，登錄某語言的所有處理函式
 
     simple:      {例外名稱: 固定台詞（規則都沒命中時使用）}
     templates:   {規則 id: 台詞模板}
     suggestions: {"suggest": "...{name}...", "suggest_import": "...{name}..."}
+    persona:     台詞表名稱，例如 "mesugaki"、"onee"、"mesugaki_savage"
+    complete:    True 時要求每條規則都有模板；False 時沒有模板的規則改用該例外的 simple 台詞
     '''
+    unknown = set(templates) - {rid for _, rid, _ in RULES}
+    if unknown:
+        raise KeyError(f"[{persona}/{lang}] 模板對應不到任何規則：{sorted(unknown)}")
+    # 每個模板都試著套一次，打錯欄位名稱會在 import 時就發現
+    for _exc, rid, pattern in RULES:
+        if rid not in templates:
+            continue
+        fields = {k.rstrip("0123456789"): "x" for k in re.compile(pattern).groupindex}
+        for template in (templates[rid] if isinstance(templates[rid], (list, tuple)) else [templates[rid]]):
+            try:
+                template.format(text="x", h="x", **fields)
+            except (KeyError, IndexError) as e:
+                raise KeyError(f"[{persona}/{lang}] 規則 {rid} 的模板用了不存在的欄位 {e}：{template}") from None
+    for kind in ("suggest", "suggest_import"):
+        try:
+            suggestions[kind].format(name="x", h="x")
+        except (KeyError, IndexError) as e:
+            raise KeyError(f"[{persona}/{lang}] 建議台詞 {kind} 用了不存在的欄位 {e}") from None
     missing = {rid for _, rid, _ in RULES} - set(templates)
-    if missing:
-        raise KeyError(f"[{lang}] 規則缺少台詞模板：{sorted(missing)}")
+    if complete and missing:
+        raise KeyError(f"[{persona}/{lang}] 規則缺少台詞模板：{sorted(missing)}")
 
     def make(exc_name, fallback):
         def handler(text):
             core, kind, suggested = split_suggestion(clean(exc_name, text))
             rid, groups = match(exc_name, core)
-            if rid is not None:
+            if rid is not None and rid in templates:
                 result = _pick(templates[rid]).format(text=core, h=heart(), **groups)
             elif fallback is not None:
                 result = _pick(fallback).format(text=core, h=heart())
             else:
                 return None
             if kind:
-                result += suggestions[kind].format(name=suggested)
+                result += suggestions[kind].format(name=suggested, h=heart())
             return result
         return handler
 
-    for exc_name in set(simple) | set(_COMPILED):
-        exception_handler.register(exc_name, make(exc_name, simple.get(exc_name)), lang)
+    names = set(simple) | set(_COMPILED)
+    if not complete:
+        # 部分台詞表只登錄「有台詞」的例外，其他交給一般版
+        names = set(simple) | {exc for exc, rid, _ in RULES if rid in templates}
+    for exc_name in names:
+        exception_handler.register(exc_name, make(exc_name, simple.get(exc_name)), lang, persona)
