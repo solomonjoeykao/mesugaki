@@ -10,13 +10,13 @@ Pythonの例外メッセージを、メスガキ＆ツンデレ口調に変え�
 
 ## 注意
 #### このプロジェクトはネタです。エラーが読みにくくなるので、Python初心者にはおすすめしません
-#### インタプリタの内部には手を入れていないため、マルチプロセス・マルチスレッド環境では子プロセス／子スレッドに適用されない場合があります
+#### インタプリタの内部には手を入れていないため、マルチプロセス環境では子プロセスに適用されない場合があります（マルチスレッドは対応済み）
 #### Pythonの組み込み例外はほぼカバー済み。[コントリビュート](#コントリビュート)大歓迎！
 
 ## インストール
 ### whl から
 ```bash
-pip install mesugaki-2.0.0-py3-none-any.whl
+pip install mesugaki-2.1.0-py3-none-any.whl
 ```
 ### ソースから
 ```bash
@@ -56,6 +56,22 @@ with Mesugaki(lang="ja"):
 ざぁこ♡ ゼロで割っちゃダメって、小学生でも知ってるよ～？
 ```
 > 一部の例外は複数の台詞からランダムに選ばれるよ。
+
+### 1.5 例外を握りつぶさない（reraise）
+`with Mesugaki():` はデフォルトで台詞を表示したあと**例外を握りつぶして**処理を続けます。そのまま投げ直したい場合：
+```python
+with Mesugaki(reraise=True):    # または Mesugaki.reraise = True
+    1/0
+```
+最後まで捕まらなくても、元のトレースバックが二重に表示されることはありません。
+
+> エラー出力は Python 本来と同じく **stderr** に出ます（挨拶の台詞は stdout）。
+
+#### 対応している状況
+- **スレッド**内のエラー、**例外の連鎖**（`raise ... from e` など）、**ExceptionGroup**（3.11+）、複数行メッセージ、`add_note()`
+- **自作例外**は親クラスの台詞を使い、`〔MyError〕` と表示
+- **「'print' って打ちたかったんでしょ？」**：Python 3.10+ の `Did you mean` も翻訳
+- 86個の解析ルールで、同じ例外でもメッセージに応じて台詞が変わる（`None.split()` →「return 書き忘れた～？」、全角カンマ →「日本語入力のまま全角で打ったでしょ～？」など）。一覧は `mesugaki/handlers/_rules.py`
 
 ### 2. 元のファイルパスを表示（IDEでジャンプできる）
 ```python
@@ -111,7 +127,7 @@ python -m unittest test_main.py
 ## ライセンスと変更について
 [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0)
 
-本プロジェクトは [Stargazed-Dreamer/mesugaki](https://github.com/Stargazed-Dreamer/mesugaki)（原作者：Stargazed-Dreamer）のフォークで、solomonjoeykao が改変しました。主な変更：繁体字中国語／日本語の二言語対応（簡体字版は削除）、性的なダブルミーニングの削除、言語切り替えAPIの追加、Python 3.11+ のメッセージ解析と `setup.py` のパッケージングの修正。
+本プロジェクトは [Stargazed-Dreamer/mesugaki](https://github.com/Stargazed-Dreamer/mesugaki)（原作者：Stargazed-Dreamer）のフォークで、solomonjoeykao が改変しました。主な変更：繁体字中国語／日本語の二言語対応（簡体字版は削除）、性的なダブルミーニングの削除、言語切り替えAPIの追加、出力ロジックの書き直し（例外の連鎖・ExceptionGroup・スレッド・reraise・stderr 出力）、86個の解析ルールの追加、`setup.py` のパッケージングの修正。
 
 ## 謝辞
 インスピレーション元：[この動画](https://www.bilibili.com/video/BV1gC4y1P7t3)

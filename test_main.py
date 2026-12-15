@@ -1,32 +1,55 @@
 # 本檔案由 solomonjoeykao 於 2026-12 修改（繁體中文／日文雙語化），原作者：Stargazed-Dreamer，依 Apache License 2.0 授權。
+import io
+import sys
+import threading
 import unittest
 #============================
-from mesugaki import Mesugaki
+from mesugaki import Mesugaki as _RealMesugaki
 from mesugaki.data import exception_handler, SUPPORTED_LANGS, LANG_ZH_TW, LANG_JA
+from mesugaki.handlers import _rules
 
 # 目前測試中的語言，由各測試類別的 setUp 設定
 _current_lang = LANG_ZH_TW
 
-class Mesugaki(Mesugaki):
+class Mesugaki(_RealMesugaki):
+    """測試用：確認最後拋出的就是預期的例外，而且每個例外都有台詞"""
     def __init__(self, exception=None):
         super().__init__(lang=_current_lang)
-        if exception is not None:
-            self.s_onlyException = exception.__name__
-        else:
-            self.s_onlyException = "undefined"
+        self.s_onlyException = exception.__name__ if exception is not None else "undefined"
+        self.l_seen = []
+        self.stream = io.StringIO()
 
-    def error(self, errorType, errorText):
-        '''改寫例外訊息，並確認拋出的就是預期的例外'''
-        if errorType != self.s_onlyException:
-            raise KeyError(f"沒有犯 {self.s_onlyException} 錯誤？只是不小心犯下 {errorType}？聰…聰明？才怪，還是笨蛋啦～")
-        elif errorType not in self.d_table:
-            raise KeyError(f"[{self.lang}] 犯了 {self.s_onlyException} 錯誤卻不告訴人家怎麼處理？聰…聰明？才怪，還是笨蛋啦～")
-        string = self.d_table[errorType](errorText)
+    def error(self, errorType, errorText, exc_type=None):
+        handler, _ = self.resolve_handler(exc_type) if exc_type else (self.d_table.get(errorType), False)
+        if handler is None:
+            raise KeyError(f"[{self.lang}] 犯了 {errorType} 錯誤卻不告訴人家怎麼處理？聰…聰明？才怪，還是笨蛋啦～")
+        string = super().error(errorType, errorText, exc_type)
         if not isinstance(string, str) or not string:
             raise AssertionError(f"[{self.lang}] {errorType} 的台詞是空的耶～笨蛋！")
+        self.l_seen.append(errorType)
         return string
 
-#Mesugaki.use_original_location_hint = True
+    def handle_output(self, exc_type, exc_value, l_traceback=None):
+        super().handle_output(exc_type, exc_value, l_traceback)
+        if self.l_seen[-1] != self.s_onlyException:
+            raise KeyError(f"沒有犯 {self.s_onlyException} 錯誤？只是不小心犯下 {self.l_seen[-1]}？聰…聰明？才怪，還是笨蛋啦～")
+
+def render(exc, lang=LANG_ZH_TW, **options):
+    """把例外改寫成文字（不印出來），給測試檢查用"""
+    m = _RealMesugaki(lang=lang)
+    for k, v in options.items():
+        setattr(m, k, v)
+    m.stream = io.StringIO()
+    m.handle_output(type(exc), exc)
+    return m.stream.getvalue()
+
+def raised(code, ns=None):
+    """執行程式碼並回傳拋出的例外"""
+    try:
+        exec(code, ns if ns is not None else {})
+    except BaseException as e:
+        return e
+    raise AssertionError(f"沒有拋出例外：{code!r}")
 
 class TestTables(unittest.TestCase):
     def test_same_exceptions_in_every_language(self):
@@ -36,23 +59,291 @@ class TestTables(unittest.TestCase):
     def test_every_handler_returns_text(self):
         for lang in SUPPORTED_LANGS:
             for name, handler in exception_handler.table(lang).items():
-                with self.subTest(lang=lang, exception=name):
-                    result = handler("some text")
-                    self.assertTrue(result is None or isinstance(result, str))
-
-    def test_parsed_messages(self):
-        from mesugaki.handlers import _parse
-        self.assertEqual(_parse.unbound("cannot access local variable 'x' where it is not associated with a value"), "x")
-        self.assertEqual(_parse.unbound("local variable 'y' referenced before assignment"), "y")
-        self.assertEqual(_parse.missing_args("a() missing 1 required positional argument: 'aa'"), ("a()", "1", ["aa"]))
-        self.assertEqual(_parse.missing_args("a() missing 2 required positional arguments: 'aa' and 'bb'"), ("a()", "2", ["aa", "bb"]))
-        self.assertEqual(_parse.too_many_args("a() takes 1 positional argument but 2 were given"), ("a()", "1", "2"))
+                for sample in ("some text", "", "'quoted'"):
+                    with self.subTest(lang=lang, exception=name, sample=sample):
+                        result = handler(sample)
+                        self.assertTrue(result is None or isinstance(result, str))
 
     def test_language_aliases(self):
-        self.assertEqual(Mesugaki.__mro__[1](lang="jp").lang, LANG_JA)
-        self.assertEqual(Mesugaki.__mro__[1](lang="zh-TW").lang, LANG_ZH_TW)
+        self.assertEqual(_RealMesugaki(lang="jp").lang, LANG_JA)
+        self.assertEqual(_RealMesugaki(lang="zh-TW").lang, LANG_ZH_TW)
         with self.assertRaises(ValueError):
-            Mesugaki.__mro__[1](lang="fr")
+            _RealMesugaki(lang="fr")
+
+# (程式碼, 預期命中的規則 id)：用真正的 Python 錯誤訊息測試解析規則
+REAL_MESSAGES = [
+    ("None.foo", "attr_none"),
+    ("import os; os.foo", "attr_module"),
+    ("int.foo", "attr_class"),
+    ("'a'.foo", "attr_obj"),
+    ("(1).real = 3", "attr_readonly"),
+    ("undefined_name_xyz", "name"),
+    ("def f():\n    x = x + 1\nf()", "unbound"),
+    ("from os import foo", "import_name"),
+    ("import not_a_module_xyz", "module"),
+    ("{}['k']", "key"),
+    ("{}[3]", "key"),
+    ("'a'[5]", "index_range"),
+    ("[][0]", "index_range"),
+    ("[].pop()", "index_pop_empty"),
+    ("[1].pop(5)", "index_pop"),
+    ("def f(a): pass\nf(1, 2)", "type_too_many"),
+    ("def f(a, b=1): pass\nf(1, 2, 3)", "type_range"),
+    ("def f(a, b): pass\nf()", "type_missing"),
+    ("def f(a): pass\nf()", "type_missing"),
+    ("def f(*, a): pass\nf()", "type_missing"),
+    ("def f(a): pass\nf(a=1, b=2)", "type_unexpected_kw"),
+    ("def f(a): pass\nf(1, a=2)", "type_multiple"),
+    ("object(1)", "type_no_args"),
+    ("'a' + 1", "type_concat"),
+    ("1 + 'a'", "type_operand"),
+    ("-'a'", "type_unary"),
+    ("1 < 'a'", "type_compare"),
+    ("x = 1\nx()", "type_not_callable"),
+    ("x = None\nx[0]", "type_not_subscriptable"),
+    ("for _ in 1: pass", "type_not_iterable"),
+    ("a, b = 1", "type_not_iterable"),
+    ("len(1)", "type_no_len"),
+    ("{[]: 1}", "type_unhashable"),
+    ("'a'[0] = 'b'", "type_item_assign"),
+    ("range(1.5)", "type_not_int"),
+    ("x = [1]\nx['a']", "type_indices"),
+    ("[1] * 1.5", "type_seq_mul"),
+    ("import abc\nclass A(abc.ABC):\n    @abc.abstractmethod\n    def f(self): pass\nA()", "type_abstract"),
+    ("format(None, '.2f')", "type_format"),
+    ("''.join([1])", "type_join"),
+    ("int('abc')", "val_int"),
+    ("float('x')", "val_float"),
+    ("a, b = 1, 2, 3", "val_unpack_many"),
+    ("a, b, c = 1, 2", "val_unpack_few"),
+    ("import math; math.sqrt(-1)", "val_math"),
+    ("[].remove(1)", "val_not_in_list"),
+    ("'a'.index('b')", "val_substring"),
+    ("max([])", "val_empty"),
+    ("import datetime; datetime.datetime.strptime('x', '%Y')", "val_strptime"),
+    ("import io; f = io.StringIO(); f.close(); f.read()", "val_closed_file"),
+    ("import math; math.exp(1000)", "overflow_float"),
+    ("open('/nonexistent_dir_xyz/x')", "path_not_found"),
+    ("b'\\xff'.decode('utf-8')", "decode"),
+    ("'\\ud800'.encode('utf-8')", "encode"),
+    ("import json; json.loads('{')", "json"),
+    ("import subprocess, sys; subprocess.run([sys.executable, '-c', 'raise SystemExit(2)'], check=True)", "subprocess"),
+    ("assert False, 'boom'", "assert_msg"),
+    # SyntaxError 家族
+    ("compile('f(', 's', 'exec')", "syn_never_closed", (3, 10)),
+    ("compile('x = )', 's', 'exec')", "syn_unmatched"),
+    ("compile('x = (1, 2]', 's', 'exec')", "syn_mismatch"),
+    ("compile(\"'abc\", 's', 'exec')", "syn_unterminated"),
+    ("compile('if True\\n  pass', 's', 'exec')", "syn_colon", (3, 10)),
+    ("compile(\"print 'a'\", 's', 'exec')", "syn_print"),
+    ("compile('f(a b)', 's', 'exec')", "syn_comma", (3, 10)),
+    ("compile('if x = 1: pass', 's', 'exec')", "syn_eq", (3, 10)),
+    ("compile('return 1', 's', 'exec')", "syn_outside_func"),
+    ("compile('break', 's', 'exec')", "syn_outside_loop"),
+    ("compile('x = 1，2', 's', 'exec')", "syn_invalid_char"),
+    ("compile('1abc', 's', 'exec')", "syn_decimal", (3, 10)),
+    ("compile('def f():\\npass', 's', 'exec')", "ind_expected_after", (3, 10)),
+    ("compile('  x = 1', 's', 'exec')", "ind_unexpected"),
+    ("compile('if 1:\\n    a\\n  b', 's', 'exec')", "ind_unindent"),
+]
+
+class TestRealMessages(unittest.TestCase):
+    def test_rules_match_real_python_messages(self):
+        for code, expected, *min_version in REAL_MESSAGES:
+            if min_version and sys.version_info < min_version[0]:
+                continue   # 舊版 Python 的訊息比較簡略，交給預設台詞
+            with self.subTest(code=code):
+                exc = raised(code)
+                name = type(exc).__name__
+                text = exc.msg if isinstance(exc, SyntaxError) else str(exc)
+                core, _, _ = _rules.split_suggestion(_rules.clean(name, text))
+                rid, groups = _rules.match(name, core)
+                self.assertEqual(rid, expected, f"{name}: {text}")
+                for lang in SUPPORTED_LANGS:
+                    out = exception_handler.table(lang)[name](text)
+                    for key, value in groups.items():
+                        if key in ("reason", "msg") or not value:
+                            continue
+                        if True:
+                            self.assertIn(value, out, f"[{lang}] {out}")
+
+    def test_every_rule_is_covered(self):
+        covered = {item[1] for item in REAL_MESSAGES}
+        # 這些規則難以在測試裡穩定觸發（依版本／平台／網路而定），改用固定訊息測
+        manual = {
+            "attr_nosetter": ("AttributeError", "property 'x' of 'A' object has no setter"),
+            "name_free": ("NameError", "cannot access free variable 'x' where it is not associated with a value in enclosing scope"),
+            "import_circular": ("ImportError", "cannot import name 'a' from partially initialized module 'm' (most likely due to a circular import) (/x/m.py)"),
+            "import_relative": ("ImportError", "attempted relative import with no known parent package"),
+            "type_item_delete": ("TypeError", "'str' object doesn't support item deletion"),
+            "type_arg_must": ("TypeError", "int() argument must be a string, a bytes-like object or a real number, not 'list'"),
+            "val_int_base": ("ValueError", "int() base must be >= 2 and <= 36, or 0"),
+            "path_exists": ("FileExistsError", "[Errno 17] File exists: '/tmp'"),
+            "path_permission": ("PermissionError", "[Errno 13] Permission denied: '/root/x'"),
+            "path_is_dir": ("IsADirectoryError", "[Errno 21] Is a directory: '/tmp'"),
+            "path_not_dir": ("NotADirectoryError", "[Errno 20] Not a directory: '/etc/hosts/x'"),
+            "syn_fstring": ("SyntaxError", "f-string: expecting '}'"),
+            "syn_eof": ("SyntaxError", "unexpected EOF while parsing"),
+            "ind_expected": ("IndentationError", "expected an indented block"),
+            "subprocess_timeout": ("TimeoutExpired", "Command '['sleep', '9']' timed out after 1.0 seconds"),
+            "http_404": ("HTTPError", "HTTP Error 404: Not Found"),
+            "http_auth": ("HTTPError", "403 Client Error: Forbidden for url: https://example.com"),
+            "http_5xx": ("HTTPError", "HTTP Error 503: Service Unavailable"),
+            "http": ("HTTPError", "HTTP Error 418: I'm a teapot"),
+            "overflow_float": ("OverflowError", "int too large to convert to float"),
+        }
+        for rid, (name, text) in manual.items():
+            with self.subTest(rule=rid):
+                self.assertEqual(_rules.match(name, _rules.clean(name, text))[0], rid)
+        all_rules = {rid for _, rid, _ in _rules.RULES}
+        self.assertEqual(all_rules - covered - set(manual), set())
+
+    def test_suggestions(self):
+        out = exception_handler.table(LANG_ZH_TW)["NameError"]("name 'pirnt' is not defined. Did you mean: 'print'?")
+        self.assertIn("pirnt", out)
+        self.assertIn("'print'", out)
+        out = exception_handler.table(LANG_JA)["NameError"]("name 'sys' is not defined. Did you forget to import 'sys'?")
+        self.assertIn("import sys", out)
+        out = exception_handler.table(LANG_JA)["AttributeError"]("'str' object has no attribute 'uper'. Did you mean: 'upper'?")
+        self.assertIn("'upper'", out)
+
+class TestRendering(unittest.TestCase):
+    """檢查整段輸出：連鎖錯誤、多行訊息、群組、自訂例外、SyntaxError、notes"""
+
+    def assertNoRawExceptionLine(self, out, *names):
+        for name in names:
+            self.assertNotIn(f"\n{name}: ", "\n" + out)
+
+    def test_chained_cause(self):
+        exc = raised("try:\n    1/0\nexcept ZeroDivisionError as e:\n    raise ValueError('bad') from e")
+        for lang in SUPPORTED_LANGS:
+            out = render(exc, lang)
+            self.assertNoRawExceptionLine(out, "ZeroDivisionError", "ValueError")
+            self.assertNotIn("The above exception", out)
+            self.assertNotIn("Traceback (most recent call last)", out)
+            self.assertIn("↑", out)
+
+    def test_chained_context(self):
+        exc = raised("try:\n    1/0\nexcept ZeroDivisionError:\n    int('x')")
+        out = render(exc)
+        self.assertNotIn("During handling", out)
+        self.assertIn("處理上面那個錯誤的時候", out)
+
+    def test_suppressed_context(self):
+        exc = raised("try:\n    1/0\nexcept ZeroDivisionError:\n    raise ValueError('x') from None")
+        self.assertNotIn("↑", render(exc))
+
+    def test_multiline_message(self):
+        out = render(RuntimeError("line one\nline two"))
+        self.assertNotIn("RuntimeError: line one", out)
+        self.assertIn("line one\nline two", out)
+
+    def test_notes(self):
+        if sys.version_info < (3, 11):
+            self.skipTest("add_note 需要 Python 3.11+")
+        e = ValueError("x")
+        e.add_note("這是一則 note")
+        self.assertIn("這是一則 note", render(e))
+
+    def test_exception_group(self):
+        if sys.version_info < (3, 11):
+            self.skipTest("ExceptionGroup 需要 Python 3.11+")
+        exc = raised("raise ExceptionGroup('many', [ValueError('a'), TypeError('b')])")
+        for lang in SUPPORTED_LANGS:
+            out = render(exc, lang)
+            self.assertNoRawExceptionLine(out, "ValueError", "TypeError", "ExceptionGroup")
+            self.assertIn("1／2", out)
+            self.assertIn("2／2", out)
+
+    def test_custom_subclass_uses_parent(self):
+        class MyError(KeyError):
+            pass
+        out = render(MyError("abc"))
+        self.assertIn("〔MyError〕", out)
+        self.assertIn("abc", out)
+        self.assertNotIn("不認識", out)
+
+    def test_syntax_error_location(self):
+        exc = raised("compile('def f(:\\n    pass', 'bad.py', 'exec')")
+        out = render(exc)
+        self.assertNotIn('File "bad.py", line 1\n', out)
+        self.assertIn('"bad.py" 的第 1 行', out)
+        self.assertNotIn("(bad.py, line 1)", out)
+
+    def test_original_location_hint(self):
+        out = render(raised("1/0"), use_original_location_hint=True)
+        self.assertIn('File "<string>", line 1, in <module>', out)
+        self.assertIn("ZeroDivisionError: division by zero", out)
+
+    def test_output_goes_to_stderr(self):
+        old = sys.stderr
+        sys.stderr = io.StringIO()
+        try:
+            _RealMesugaki().handle_output(ZeroDivisionError, raised("1/0"))
+            self.assertIn("除", sys.stderr.getvalue())
+        finally:
+            sys.stderr = old
+
+    def test_did_you_mean_from_traceback(self):
+        if sys.version_info < (3, 10):
+            self.skipTest("Did you mean 需要 Python 3.10+")
+        out = render(raised("def f():\n    pirnt(1)\nf()", {}))
+        self.assertIn("pirnt", out)
+        self.assertIn("'print'", out)
+        out = render(raised("'a'.uper()"), LANG_JA)
+        self.assertIn("'upper'", out)
+
+class TestBehaviour(unittest.TestCase):
+    def test_with_swallows_by_default(self):
+        m = _RealMesugaki()
+        m.stream = io.StringIO()
+        with m:
+            raise ValueError("x")
+        self.assertIn("x", m.stream.getvalue())
+
+    def test_reraise(self):
+        m = _RealMesugaki(reraise=True)
+        m.stream = io.StringIO()
+        with self.assertRaises(ValueError) as ctx:
+            with m:
+                raise ValueError("x")
+        from mesugaki.main import is_shown
+        self.assertTrue(is_shown(ctx.exception))
+
+    def test_reraise_nested_prints_once(self):
+        inner = _RealMesugaki(reraise=True)
+        outer = _RealMesugaki()
+        inner.stream = io.StringIO()
+        outer.stream = io.StringIO()
+        with outer:
+            with inner:
+                1/0
+        self.assertNotEqual(inner.stream.getvalue(), "")
+        self.assertEqual(outer.stream.getvalue(), "")
+
+    def test_thread_hook(self):
+        import mesugaki
+        old_err = sys.stderr
+        sys.stderr = io.StringIO()
+        try:
+            mesugaki.alwaysMesugaki
+            t = threading.Thread(target=lambda: 1/0, name="worker-1")
+            t.start()
+            t.join()
+            out = sys.stderr.getvalue()
+        finally:
+            mesugaki.stopMesugaki
+            sys.stderr = old_err
+        self.assertIn("worker-1", out)
+        self.assertNotIn("ZeroDivisionError: division by zero", out)
+
+    def test_stop_restores_hooks(self):
+        import mesugaki
+        before = (sys.excepthook, threading.excepthook)
+        mesugaki.alwaysMesugaki
+        self.assertNotEqual(sys.excepthook, before[0])
+        mesugaki.stopMesugaki
+        self.assertEqual((sys.excepthook, threading.excepthook), before)
 
 class _Cases:
     LANG = LANG_ZH_TW

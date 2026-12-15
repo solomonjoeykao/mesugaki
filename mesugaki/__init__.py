@@ -34,45 +34,54 @@ _load_handlers()
 # 延遲初始化控制：讓 import alwaysMesugaki 就能直接啟用
 _installed = False
 _original_excepthook = None
+_original_threading_hook = None
 
 def _install_global_hook():
-    global _installed, _original_excepthook
-    if not _installed:
-        _original_excepthook = sys.excepthook
+    global _installed, _original_excepthook, _original_threading_hook
+    if _installed:
+        return
+    import threading
+    from .main import is_shown
+    _original_excepthook = sys.excepthook
+    _original_threading_hook = threading.excepthook
 
-        def _global_hook(exc_type, exc_value, exc_tb):
-            l_traceback = format_exception(exc_type, exc_value, exc_tb)
-            m = Mesugaki()
-            m.handle_output(exc_type, exc_value, l_traceback)
+    def _global_hook(exc_type, exc_value, exc_tb):
+        if is_shown(exc_value):
+            return
+        Mesugaki().handle_output(exc_type, exc_value, format_exception(exc_type, exc_value, exc_tb))
 
-        sys.excepthook = _global_hook
-        _installed = True
+    def _thread_hook(args):
+        if args.exc_type is SystemExit or is_shown(args.exc_value):
+            return
+        m = Mesugaki()
+        name = args.thread.name if args.thread is not None else "?"
+        m.add(m.msg("thread", name=name))
+        m.handle_output(args.exc_type, args.exc_value)
+
+    sys.excepthook = _global_hook
+    threading.excepthook = _thread_hook
+    _installed = True
 
 def _uninstall_global_hook():
-    global _installed, _original_excepthook
-    if _installed and _original_excepthook is not None:
-        sys.excepthook = _original_excepthook
-        _installed = False
+    global _installed
+    if not _installed:
+        return
+    import threading
+    sys.excepthook = _original_excepthook
+    threading.excepthook = _original_threading_hook
+    _installed = False
 
 class _AlwaysMesugaki:
     def __init__(self):
         _install_global_hook()
 
-    def __del__(self):
-        _uninstall_global_hook()
-
     def stop(self):
-        self.__del__()
-
-def _get_always_mesugaki():
-    if not hasattr(__name__, "alwaysMesugaki"):
-        global alwaysMesugaki
-        alwaysMesugaki = _AlwaysMesugaki()
-    return alwaysMesugaki
+        _uninstall_global_hook()
 
 def __getattr__(name):
     if name == "alwaysMesugaki":
-        return _get_always_mesugaki()
+        # 每次 import 都會（重新）啟用，所以 stop() 之後再 import 也有效
+        return _AlwaysMesugaki()
     elif name == "stopMesugaki":
         _uninstall_global_hook()
         return None

@@ -3,6 +3,6 @@ import setuptools
 
 setuptools.setup(
     name="mesugaki",
-    version="2.0.0",
+    version="2.1.0",
     packages=setuptools.find_packages(include=["mesugaki", "mesugaki.*"]),
 )

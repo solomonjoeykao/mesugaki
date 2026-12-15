@@ -10,13 +10,13 @@
 
 ## 注意
 #### 本專案僅供娛樂。因為會讓錯誤訊息變得更難讀，不適合 Python 初學者使用
-#### 由於實作方式沒有碰到底層直譯器，在多行程、多執行緒等情況下，子行程／子執行緒不一定會套用本專案
+#### 由於實作方式沒有碰到底層直譯器，在多行程的情況下，子行程不一定會套用本專案（多執行緒已支援）
 #### 目前已涵蓋大部分 Python 內建例外類型，歡迎[貢獻](#貢獻)
 
 ## 安裝
 ### 從 whl 安裝
 ```bash
-pip install mesugaki-2.0.0-py3-none-any.whl
+pip install mesugaki-2.1.0-py3-none-any.whl
 ```
 ### 從原始碼安裝
 ```bash
@@ -65,6 +65,17 @@ with Mesugaki():
 ```
 > 部分例外會隨機從好幾句台詞中挑一句，每次看到的可能不一樣。
 
+### 1.5 不要吞掉例外（reraise）
+`with Mesugaki():` 預設會在印完台詞後**把例外吞掉**，程式會繼續往下執行。如果希望照常拋出：
+```python
+with Mesugaki(reraise=True):    # 或 Mesugaki.reraise = True
+    1/0
+print("不會執行到這裡")
+```
+例外一路沒被接住時，只會顯示雌小鬼版本，不會再印一次原始 traceback。
+
+> 錯誤報告會輸出到 **stderr**（跟 Python 原本一樣），所以 `python x.py > out.txt` 不會把錯誤訊息混進輸出檔。開場白等台詞仍輸出到 stdout。
+
 ### 2. 顯示原始檔案路徑（可以讓 IDE 點擊跳轉）
 ```python
 from mesugaki import Mesugaki
@@ -100,6 +111,27 @@ from mesugaki import stopMesugaki
 alwaysMesugaki.stop()
 ```
 
+#### 支援的情境
+- **子執行緒**：`threading.Thread` 裡的錯誤也會被改寫，並告訴你是哪個執行緒
+- **連鎖錯誤**：`raise ... from e`、在 `except` 裡又出錯，每一層都會改寫，並用雌小鬼口吻說明前後關係
+- **ExceptionGroup**（3.11+）：每個子錯誤分開列出
+- **多行訊息、`add_note()`**：完整保留
+- **自訂例外**：`class MyError(KeyError)` 會沿用父類別的台詞，並標上 `〔MyError〕`
+- **「你是想打 xxx 吧？」**：Python 3.10+ 的 `Did you mean` 建議會一起翻譯
+
+#### 細分的錯誤訊息解析
+同一種例外，會依照訊息內容給不同台詞，例如：
+| 情境 | 台詞（節錄） |
+|---|---|
+| `None.split()` | 那個東西是 None 啦！大哥哥是不是忘記 return 了～？ |
+| `"年齡" + 18` | str 跟 int 不能直接用 + 接起來啦！要先轉型喔 |
+| `x = [1，2]`（全形逗號） | '，'（U+FF0C）…是不是開著中文輸入法打了全形符號～？ |
+| `pirnt()` | 人家才不認識叫 "pirnt" 的傢伙呢～（你是想打 'print' 吧？） |
+| `greet("kao")` | greet() 還少了 1 個參數："greeting"～ |
+| `json.loads("{'a': 1}")` | JSON 第 1 行第 2 欄壞掉了啦～是不是用了單引號？ |
+
+目前有86 條解析規則，涵蓋 AttributeError、TypeError、ValueError、IndexError、SyntaxError、IndentationError、檔案系統、Unicode、JSON、subprocess、HTTP 等。完整清單見 `mesugaki/handlers/_rules.py`。
+
 ### 4. 除錯模式
 ```python
 from mesugaki import Mesugaki, alwaysMesugaki
@@ -128,7 +160,7 @@ mesugaki/
 ├── data.py              # 語言設定、例外處理函式登錄表
 ├── locales.py           # 介面文字（開場白、位置提示等），依語言區分
 └── handlers/
-    ├── _parse.py        # 從原始例外訊息擷取資訊（兩種語言共用）
+    ├── _rules.py        # 錯誤訊息解析規則（兩種語言共用）
     ├── zh_tw.py         # 繁體中文台詞
     ├── ja.py            # 日文台詞
     └── custom_errors.py # 自訂覆寫範例（最後載入）
@@ -154,6 +186,8 @@ mesugaki/
    def handle_your_exception_ja(text):
        return "ざぁこ♡ カスタムエラーだよ～"
    ```
+   想針對某種錯誤訊息給專屬台詞，可以在 `handlers/_rules.py` 的 `RULES` 加一條規則（正規表示式的具名群組會變成模板參數），再到 `zh_tw.py` 和 `ja.py` 的 `TEMPLATES` 各補一句台詞。測試會檢查兩種語言都有台詞，而且每條規則都有測試案例。
+
    只需要固定台詞的話，也可以用 `register_messages`（值可以是清單，會隨機挑一句）：
    ```python
    from mesugaki.data import register_messages
@@ -172,7 +206,9 @@ python -m unittest test_main.py
 本專案 fork 自 [Stargazed-Dreamer/mesugaki](https://github.com/Stargazed-Dreamer/mesugaki)（原作者：Stargazed-Dreamer），並由 solomonjoeykao 修改，主要變更：
 - 介面與台詞全面改為繁體中文（台灣）與日文雙語模式，移除簡體中文版
 - 移除原台詞中的性暗示雙關
-- 新增 `locales.py`、`handlers/_parse.py`、`handlers/zh_tw.py`、`handlers/ja.py`，以及語言切換 API
+- 新增 `locales.py`、`handlers/_rules.py`、`handlers/zh_tw.py`、`handlers/ja.py`，以及語言切換 API
+- 重寫輸出邏輯：支援連鎖錯誤、ExceptionGroup、多行訊息、子執行緒、自訂例外沿用父類別台詞、`reraise` 選項，錯誤改輸出到 stderr
+- 新增86 條細分的錯誤訊息解析規則
 - 修正 Python 3.11+ 訊息格式解析、`setup.py` 漏打包 `handlers` 的問題與數個測試
 
 ## 致謝
